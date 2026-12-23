@@ -7,6 +7,7 @@ from pathlib import Path
 from .book import Book, DEFAULT_PATH, INTENTS, Stale
 from .portable import restore_copy
 from .rules import route
+from .comparison import compare
 
 def audit(book):
     data=book.snapshot()
@@ -46,6 +47,8 @@ def main(args=None):
     sub.add_argument('--intent',default='自动',choices=INTENTS)
     sub.add_argument('--external',action='store_true',help='涉及外发、付款等动作')
     sub.add_argument('--decline',action='store_true',help='出现质量退步')
+    sub=cmd.add_parser('compare',help='核对不同起点的改前、改后和可接受范围，不保存')
+    sub.add_argument('file',help='UTF-8 JSON 路径或 - 读取标准输入')
     sub=cmd.add_parser('apply',help='提交一项明确的改动，必须提供读到的 revision')
     sub.add_argument('file',help='UTF-8 JSON 路径或 - 读取标准输入')
     sub=cmd.add_parser('export',help='导出完整 JSON，包含历史')
@@ -65,8 +68,9 @@ def main(args=None):
     if a.cmd=='check':return book.trial(vars(a))
     if a.cmd=='selftest':return audit(book)
     if a.cmd=='show':return book.history(a.id)
-    if a.cmd=='apply':
+    if a.cmd in ('apply','compare'):
         raw=sys.stdin.buffer.read().decode('utf-8-sig') if a.file=='-' else Path(a.file).read_text(encoding='utf-8-sig')
+        if a.cmd=='compare':return compare(json.loads(raw))
         return book.event(json.loads(raw))
     if a.cmd=='export':
         data=book.export()

@@ -58,7 +58,11 @@ def clean_memory(raw):
 
 def match(r,text):
     """明确的排除条件优先。完整查询可留在内存中，无需持久化。"""
-    query=norm(text)
+    if r.get('id')=='baseline':
+        if not adjustment_context(text):return []
+        query=_unquoted(text)
+    else:
+        query=norm(text)
     if any(norm(s) in query for s in r['avoid']):
         return []
     return [s for s in r['tags'] if norm(s) in query]
@@ -120,11 +124,11 @@ def activatable(r,records,day=None):
         if not blocked[other['id']] and conflict(r,other):
             raise ValueError('同范围已有「'+other['title']+'」。请先核对原记录，不自动覆盖。')
 
-def relevance(records,text,scope='',limit=3):
+def relevance(records,text,scope='',limit=3,*,skip=()):
     blocked=evaluate(records)
     matches=[]
     for key,r in records.items():
-        if blocked[key] or (scope and r['scope']!='通用' and norm(scope)!=norm(r['scope'])):continue
+        if key in skip or blocked[key] or (scope and r['scope']!='通用' and norm(scope)!=norm(r['scope'])):continue
         words=match(r,text)
         if not words:continue
         score=(int(bool(scope) and norm(scope)==norm(r['scope'])),len(words),max(map(len,words)),r['seq'])
@@ -132,9 +136,23 @@ def relevance(records,text,scope='',limit=3):
         matches.append((score,dict(brief,hits=words)))
     return [v for _,v in sorted(matches,key=lambda p:p[0],reverse=True)[:limit]]
 
+def _unquoted(text):
+    return norm(re.sub('「[^」]*」|“[^”]*”|『[^』]*』|"[^"]*"|‘[^’]*’',' ',text))
+
+
+def adjustment_context(text):
+    """参数取舍的上下文，不从词句推断已经测量过或需要暂停。"""
+    s = _unquoted(text)
+    if re.search(r'只(?:要|是|需)?(?:翻译|排版|改错字|换算|改格式)|单位换算|等比缩放图片', s):
+        return False
+    target = re.search(r'耗时|时长|等待|排队|节奏|延迟|间隔|重试|积累|产量|阈值|速率|吞吐|倍率|效率|冷却|超时|负载|速度|压缩率', s)
+    change = re.search(r'优化|缩短|延长|调整|调节|调快|调慢|改成|提高|降低|加速|减半|翻倍|压缩|一刀切|统一|分段|[0-9.]+倍|调参|调优|太快|太慢', s)
+    return bool(target and change)
+
+
 def route(text):
     # 只提供建议，不能从引号里的例句、他人转述或条件句中推定授权。
-    s=norm(re.sub('「[^」]*」|“[^”]*”|『[^』]*』|"[^"]*"|‘[^’]*’',' ',text))
+    s=_unquoted(text)
     s=re.sub('(不用|无需|不必|不要|别)(再)?(暂停|停下来|停下)','',s)
     if re.search('没(有)?(说要|让你|同意|授权|叫你|要你)(现在|去|就|直接)?(开工|动手|改|发|做|制作|删|开始|执行|提交)|暂缓|停一(下|停)|先撤回|取消(这|刚|本|执行|操作)',s):return '暂停'
     if re.search('先停|到此为止|不用再做|停下来|暂停|不要继续|别再做|先放一放|先放着|先到这|先不发|先等等|先不动|先别继续|(不要|别|暂时不|暂不|先不|不用)(再|去|急着|开始)?(制[作做]|做|改|写|执行|动手|拍|发[送布]?|提交|转账|上传|生成|动|删)|^停[。.!！]*$',s):return '暂停'
@@ -143,6 +161,10 @@ def route(text):
     if re.search('请指出|先分析|怎么看|分析一下|判断一下|评估一下|是否值得|你认为|你觉得|反驳|你同意|为什么|证据|对吗|值得吗|你确定|不同意|你错了|不认同|再给你.*机会',s):return '判断'
     if re.search('开始(设计|制作|实现|做|修改|写|执行|动手)|动手吧|帮我(做|写|画|查|改|整理|生成)|请(制作|实现|执行)|照这个做|按.{1,18}(制作|执行|来做|做吧|开工|落实|开始|实施|改吧)|继续任务|可以开工|动手做|直接(做|改|写|生成|制作)|制定.*(计划|安排)|确认开始|现在(去|就)?(做|开工|动手)|就这么做',s):return '执行'
     if re.search('判断|评估|怎么看待|可行吗|靠谱吗|说说.*不足|你的观点|你的看法|你的意见',s):return '判断'
+    if re.fullmatch(r'(请)?帮我把[^,。?!;]{1,56}(减半|翻倍|调快|调慢|缩短|延长)[。!]*',s):
+        if re.search(r'是否|能否|要不要|可不可以|能不能|需不需要|该不该|可否',s):return '讨论'
+        if re.search(r'不要|别|不必|不想|不需|不用|暂不|先不|不能|无需|禁止',s):return '暂停'
+        return '执行'
     return '讨论'
 
 ADVICE={
@@ -175,9 +197,14 @@ def preview(records,raw,project=None):
         caution.append('出现假设或举例，不能据此更新真实情况。')
     if re.search('你.*(错|不懂)|我不(同意|认同)|我反对|再给你.*机会|你确定|你同意',text):
         caution.append('质疑不代表事实改变。对照原有证据和反例，说明保留或改变判断的理由。')
-    refs=relevance(records,text,scope)
+    # 与普通经验一样，停用、质疑、引用过期或反例不通过时，这条经验必须退出提醒。
+    # 这里不补写旧库；已有记录和版本历史由用户保管。
+    refs=relevance(records,text,scope,skip=('baseline',) if intent=='暂停' else ())
+    suggest=any(r['id']=='baseline' for r in refs)
+    if 'baseline' not in records and intent!='暂停':
+        suggest=adjustment_context(text)
     if any(r['kind'] in ('目标','观点') for r in refs):
         caution.append('相关记录中有旧目标或观点，只用来理解背景。以这次表达为准。')
     return dict(intent=intent,suggestion=ADVICE[intent],hold=bool(reasons),reasons=reasons,cautions=caution,
-                refs=refs,checkpoint=project['good'] if project else '',
+                refs=refs,checkpoint=project['good'] if project else '',compareSuggested=suggest,
                 limitation='本地规则只作提示，不代表授权，不保存输入。')
