@@ -1,0 +1,16 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "anchorline"
+version = "0.1.0"
+description = "A local, reversible collaboration memory for humans and AI"
+readme = "README.md"
+requires-python = ">=3.10"
+license = {file = "LICENSE"}
+authors = [{name = "Anchorline contributors"}]
+
+[project.scripts]
+anchorline = "anchorline.companion:main"
+anchorline-web = "anchorline.web:main"
