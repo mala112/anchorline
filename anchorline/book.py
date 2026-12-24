@@ -12,6 +12,7 @@ from .rules import (KINDS, ORIGINS, STATES, INTENTS, activatable, check, clean_m
 
 HERE=Path(__file__).resolve().parent
 BASE=HERE/'seed-v1.json'
+METHODS=HERE/'methods-v1.json'
 DEFAULT_PATH=Path.cwd()/'anchorline.sqlite3'
 OUTCOMES=('观察中','已验证','没有改善','效果变差','方向偏离','主动暂停')
 ACTIONS={'revise':'修订','verify':'核实启用','challenge':'质疑','disable':'停用','restore':'回退','archive':'归档'}
@@ -20,6 +21,15 @@ class Stale(Exception):
 
 def encode(item):
     return json.dumps(item,ensure_ascii=False,allow_nan=False,separators=(',',':'))
+
+def default_methods():
+    return json.loads(METHODS.read_text(encoding='utf-8-sig'))
+
+def method_item(item):
+    check(isinstance(item,dict) and set(item)=={
+        'title','body','source','tags','avoid','when','except','positive','negative'},
+        '方法仅包含来源、做法、适用范围和例句，不能指定身份或状态。')
+    return dict(item,kind='经验',scope='通用',origin='助手推断')
 
 def seeds():
     data=[]
@@ -30,6 +40,11 @@ def seeds():
         item=clean_memory(row)
         data.append(dict(item,id=key,rev=1,seq=0,at='2026-12-23',status=status,
                          action='初始整理',reason=item['source']))
+    # 已有事件的库从自己的快照读取，版本升级不注入新的默认记录。
+    for row in default_methods():
+        item=clean_memory(method_item(row['item']))
+        data.append(dict(item,id=row['id'],rev=1,seq=0,at='2026-12-24',status='使用中',
+                         action='初始整理',reason=row['reason']))
     return data
 
 def cents(value):
@@ -91,12 +106,14 @@ def project_entry(raw,prev):
 def latest(rows):
     return {r['id']:r for r in rows}
 
-def memory_event(data,rc):
+def memory_event(data,rc,*,method_id=None):
     action=data.get('action')
     reason=plain(data.get('reason',''),500,True)
     if action=='new':
         item=clean_memory(data.get('item'))
-        key='m'+uuid.uuid4().hex[:12]
+        # 普通事件不能提供固定编号。具名方法仅由本机修订流程传入。
+        key=method_id or 'm'+uuid.uuid4().hex[:12]
+        check(key not in rc,'该记录已经存在。')
         item.update(id=key,rev=1,status='已归档' if item['kind']=='历史' else '候选',action='新增')
     else:
         key=plain(data.get('id',''),55,True)
@@ -104,6 +121,8 @@ def memory_event(data,rc):
         prev=rc[key]
         item=dict(prev)
         if action=='revise':
+            check(not key.startswith('method_') or method_id==key,
+                  '修订具名助手方法请使用 refine，先核对额外场景。')
             normalized=clean_memory(data.get('item'))
             check(normalized['kind']==prev['kind'],'不能通过修改类型把观点或假设升级成事实。')
             check(any(prev[k]!=v for k,v in normalized.items()),'还没有任何修改。')

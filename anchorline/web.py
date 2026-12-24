@@ -8,11 +8,14 @@ from urllib.parse import unquote, urlsplit
 
 from .book import Book, Stale
 from .comparison import compare
+from .asof import screen
 
-ROOT = Path(__file__).resolve().parent.parent / 'web'
+PACKAGE = Path(__file__).resolve().parent
+ROOT = PACKAGE/'_web' if (PACKAGE/'_web').is_dir() else PACKAGE.parent/'web'
+EXAMPLES = PACKAGE/'_examples' if (PACKAGE/'_examples').is_dir() else PACKAGE.parent/'examples'
 
 class Handler(BaseHTTPRequestHandler):
-    server_version = 'Anchorline/0.2'
+    server_version = 'Anchorline/0.3'
     def log_message(self, *args):
         return
     def local(self):
@@ -27,8 +30,9 @@ class Handler(BaseHTTPRequestHandler):
         path=unquote(urlsplit(self.path).path); book=self.server.book
         try:
             if path=='/api/state': return self.send_json(200,book.snapshot())
-            if path=='/api/comparison-example':
-                return self.send_json(200,json.loads((ROOT.parent/'examples'/'comparison.json').read_text(encoding='utf-8')))
+            if path in ('/api/comparison-example','/api/asof-example'):
+                name='asof.json' if path=='/api/asof-example' else 'comparison.json'
+                return self.send_json(200,json.loads((EXAMPLES/name).read_text(encoding='utf-8')))
             if path=='/api/export': return self.send_json(200,book.export())
             if path.startswith('/api/history/'):
                 return self.send_json(200,book.history(path.rsplit('/',1)[-1]))
@@ -46,6 +50,7 @@ class Handler(BaseHTTPRequestHandler):
             if not 0<length<=96*1024: return self.send_json(413,{'error':'请求太大。'})
             data=json.loads(self.rfile.read(length)); book=self.server.book
             if self.path=='/api/compare':return self.send_json(200,compare(data))
+            if self.path=='/api/asof':return self.send_json(200,screen(data))
             result=book.trial(data) if self.path=='/api/trial' else book.event(data) if self.path=='/api/event' else None
             if result is None:return self.send_json(404,{'error':'没有找到接口。'})
             return self.send_json(200,result)

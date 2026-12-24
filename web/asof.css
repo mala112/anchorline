@@ -1,0 +1,23 @@
+.asof-head {display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap}
+.asof-head h2, .asof-head p {margin:0}
+.cutoff {max-width:250px}
+.asof-row, .asof-groups {display:grid; gap:14px; align-items:end; grid-template-columns:repeat(3,minmax(0,1fr))}
+.asof-row label {margin:0; font-size:14px; min-width:0}
+.asof-row input, .cutoff input {margin-top:4px; min-width:0; max-width:100%}
+.asof-row button {justify-self:end; min-height:42px}
+.asof-groups {align-items:stretch}
+.asof-groups section {border-radius:10px; padding:14px 16px; overflow-wrap:anywhere}
+.asof-groups h4 {margin:0 0 10px}
+.asof-groups p {margin:4px 0; line-height:1.5}
+.asof-groups small {font-size:13px; color:#4a5871}
+.asof-groups .eligible {background:#e6f7f0; color:#145641}
+.asof-groups .later {background:#edf3ff; color:#214d9c}
+.asof-groups .unknown {background:#fff3dd; color:#80520b}
+#timeline-result {overflow-wrap:anywhere}
+@media(max-width:760px){
+  .asof {padding:16px}
+  .asof-row {grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px}
+  .asof-row label:first-child, .asof-row label:nth-child(4), .asof-row label:nth-child(5) {grid-column:1/-1}
+  .asof-groups {grid-template-columns:1fr; gap:8px}
+}
+@media(max-width:420px){.asof-row {grid-template-columns:minmax(0,1fr)}}

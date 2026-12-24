@@ -2,6 +2,13 @@ __pycache__/
 *.py[cod]
 *.sqlite3
 *.sqlite3-journal
+*.sqlite3-wal
+*.sqlite3-shm
+*.egg-info/
+*backup*.json
+*.local.json
+.env
+.env.*
 .pytest_cache/
 .venv/
 dist/

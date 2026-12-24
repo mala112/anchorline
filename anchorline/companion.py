@@ -8,6 +8,8 @@ from .book import Book, DEFAULT_PATH, INTENTS, Stale
 from .portable import restore_copy
 from .rules import route
 from .comparison import compare
+from .asof import screen
+from .methods import inspect_methods, install_missing, refine
 
 def audit(book):
     data=book.snapshot()
@@ -28,8 +30,10 @@ def audit(book):
     failures=[dict(text=t,expected=e,actual=route(t)) for t,e in cases if route(t)!=e]
     lessons=[r for r in data['records'] if r['kind']=='经验' and r['status']=='使用中']
     missed=[r['id'] for r in lessons if not r['tests']['pass']]
+    extra=inspect_methods({r['id']:r for r in data['records']})
     return dict(revision=data['revision'],intentCases=len(cases),failedCases=failures,
-                lessonPairs=len(lessons),failedPairs=missed,ok=not failures and not missed)
+                lessonPairs=len(lessons),failedPairs=missed,**extra,
+                ok=not failures and not missed and not extra['failedScenarios'])
 
 def main(args=None):
     p=argparse.ArgumentParser(description=__doc__)
@@ -49,6 +53,14 @@ def main(args=None):
     sub.add_argument('--decline',action='store_true',help='出现质量退步')
     sub=cmd.add_parser('compare',help='核对不同起点的改前、改后和可接受范围，不保存')
     sub.add_argument('file',help='UTF-8 JSON 路径或 - 读取标准输入')
+    sub=cmd.add_parser('asof',help='按截止日核对所用版本和同源材料，不保存')
+    sub.add_argument('file',help='UTF-8 JSON 路径或 - 读取标准输入')
+    sub=cmd.add_parser('refine',help='预演助手方法的新增和修订，默认不写入')
+    source=sub.add_mutually_exclusive_group(required=True)
+    source.add_argument('file',nargs='?',help='UTF-8 JSON 修订计划或 - 读取标准输入')
+    source.add_argument('--defaults',action='store_true',help='给旧库补装缺少的默认方法')
+    sub.add_argument('--revision',type=int,help='提交默认方法时提供预览版本号')
+    sub.add_argument('--commit',action='store_true',help='核对并提交全部改动')
     sub=cmd.add_parser('apply',help='提交一项明确的改动，必须提供读到的 revision')
     sub.add_argument('file',help='UTF-8 JSON 路径或 - 读取标准输入')
     sub=cmd.add_parser('export',help='导出完整 JSON，包含历史')
@@ -68,9 +80,15 @@ def main(args=None):
     if a.cmd=='check':return book.trial(vars(a))
     if a.cmd=='selftest':return audit(book)
     if a.cmd=='show':return book.history(a.id)
-    if a.cmd in ('apply','compare'):
+    if a.cmd=='refine' and a.defaults:
+        return install_missing(book,commit=a.commit,revision=a.revision)
+    if a.cmd=='refine' and a.revision is not None:
+        raise ValueError('修订计划请使用文件中的 revision。')
+    if a.cmd in ('apply','compare','asof','refine'):
         raw=sys.stdin.buffer.read().decode('utf-8-sig') if a.file=='-' else Path(a.file).read_text(encoding='utf-8-sig')
         if a.cmd=='compare':return compare(json.loads(raw))
+        if a.cmd=='asof':return screen(json.loads(raw))
+        if a.cmd=='refine':return refine(book,json.loads(raw),a.commit)
         return book.event(json.loads(raw))
     if a.cmd=='export':
         data=book.export()
@@ -79,12 +97,15 @@ def main(args=None):
         return dict(revision=data['revision'],file=a.out.name)
     if a.cmd=='restore-copy':return restore_copy(a.file,a.dest)
 
-if __name__=='__main__':
+def cli():
     sys.stdout.reconfigure(encoding='utf-8')
     try:
         result=main()
         print(json.dumps(result,ensure_ascii=False,indent=2))
-        if result.get('ok') is False:raise SystemExit(1)
+        return 1 if result.get('ok') is False else 0
     except (KeyError,TypeError,ValueError,OSError,sqlite3.Error,Stale,RecursionError) as exc:
         print(json.dumps({'error':str(exc)},ensure_ascii=False))
-        raise SystemExit(2)
+        return 2
+
+if __name__=='__main__':
+    raise SystemExit(cli())
